@@ -63,14 +63,14 @@ export default {
   -webkit-backdrop-filter: blur(8px);
   color: var(--ui-text, #e2e8f0);
   cursor: pointer;
-  transition: transform 0.15s ease-out, background 0.15s ease-out;
+  transition: transform 0.04s ease-out, background-color 0.04s ease-out;
   -webkit-appearance: none;
   appearance: none;
   -webkit-tap-highlight-color: transparent;
 }
 .pad:active {
   transform: scale(0.92);
-  background: var(--accent, #4ade80);
+  background-color: var(--accent, #4ade80);
   color: #0b1220;
 }
 .pad_arrow {

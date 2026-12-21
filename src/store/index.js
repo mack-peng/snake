@@ -1,8 +1,6 @@
 import Vue from "vue";
 import Vuex from "vuex";
 
-import { GET_SESSION, DEL_SESSION } from "../utils/index.js";
-
 Vue.use(Vuex);
 
 const store = new Vuex.Store({
@@ -55,22 +53,6 @@ const store = new Vuex.Store({
     submit(state, item) {
       for (const i in item) {
         state[i] = item[i];
-      }
-    },
-  },
-  actions: {
-    /**
-     * 初始化store（sessionStorage 快照恢复）
-     */
-    initStore(context, _this) {
-      const snapshot = GET_SESSION("store");
-      if (snapshot) {
-        try {
-          _this.$store.replaceState(
-            Object.assign({}, _this.$store.state, JSON.parse(snapshot))
-          );
-        } catch (error) {}
-        DEL_SESSION("store");
       }
     },
   },

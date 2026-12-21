@@ -1,14 +1,21 @@
 <template>
   <div class="snake_bg page-shell" :class="{ 'is-playing': isPlaying }">
-    <header class="hud">
-      <div class="hud_title">贪恰蛇 Gluttonous Snake</div>
-      <span class="chip" aria-live="polite">得分 {{ score }}</span>
+    <header class="hud" v-show="!showResult">
+      <div class="hud_title">贪恰蛇</div>
+      <button
+        v-if="showRankingEntry"
+        class="btn hud_rank"
+        type="button"
+        @pointerdown="openRankPanel"
+        @click="clickKey($event, openRankPanel)"
+      >排行榜</button>
+      <span class="chip" aria-live="polite">得分 {{ score }}<template v-if="bestScore > 0"> · 最高 {{ bestScore }}</template></span>
       <div class="hud_spacer"></div>
-      <div class="hud_config">
+      <div class="hud_config" v-if="showStart">
         <ConfigSelect
           title="模式"
           :options="modeOptions"
-          initial="经典"
+          :initial="modeLabel"
           @apply="sideBarMethod"
         />
         <ConfigSelect
@@ -20,18 +27,20 @@
         <ConfigSelect
           title="难度"
           :options="difficultyOptions"
-          initial="普通"
+          :initial="difficultyLabel"
           @apply="sideBarMethod"
         />
       </div>
-      <button class="btn" @click="switchEvent({ type: 'restart' })">重新开始</button>
-      <button class="btn btn--accent" @click="switchEvent({ type: 'stop' })">
-        {{ isStop ? "开始" : "暂停" }}
-      </button>
+      <button
+        v-if="showStart"
+        class="btn btn--accent"
+        @pointerdown="pressStart"
+        @click="clickKey($event, pressStart)"
+      >开始</button>
     </header>
-    <div class="stage">
+    <div class="stage" v-show="!showResult">
       <main class="stage-panel game_layout">
-        <div class="layout" ref="layout" :class="{ bordered: boardBorder }">
+        <div class="layout" ref="layout" :class="{ bordered: boardBorder }" @pointerdown="onBoardPress">
           <ul class="check_ul cl" v-for="r in boardRows" :key="r">
             <li
               v-for="c in boardCols"
@@ -44,7 +53,7 @@
           <div
             class="game-overlay game-overlay--start"
             v-if="showStart"
-            @click="switchEvent({ type: 'stop' })"
+            @pointerdown.stop="switchEvent({ type: 'stop' })"
           >
             <div class="overlay_circle overlay_circle--play">
               <span class="overlay_play"></span>
@@ -61,7 +70,7 @@
           <div
             class="game-overlay game-overlay--pause"
             v-if="showPaused"
-            @click="switchEvent({ type: 'stop' })"
+            @pointerdown.stop="switchEvent({ type: 'stop' })"
           >
             <div class="overlay_circle overlay_circle--pause">
               <span class="overlay_bar"></span>
@@ -70,51 +79,121 @@
             <p class="overlay_title">已暂停</p>
             <p class="overlay_hint">点击继续 / 空格键</p>
             <p class="overlay_score">得分 {{ score }}</p>
-          </div>
-        </transition>
-        <transition name="fade">
-          <div class="result-veil" v-if="showResult" @click.self="closeResult">
-            <div class="result-card" role="dialog" aria-label="游戏结束">
-              <p class="result_title">游戏结束</p>
-              <p class="result_score">{{ finalScore }}</p>
-              <p class="result_label">本次得分</p>
-              <p class="result_meta">{{ resultMeta }}</p>
-              <div class="result_actions">
-                <button
-                  class="btn btn--accent result_share"
-                  :disabled="sharing"
-                  @click="shareResult"
-                >
-                  {{ sharing ? "分享中" : "分享战绩" }}
-                </button>
-                <button class="btn result_primary" @click="replay">
-                  再来一局
-                </button>
-                <button class="btn result_secondary" @click="closeResult">关闭</button>
-              </div>
-            </div>
+            <button
+              class="btn overlay_home"
+              type="button"
+              @pointerdown.stop="goHome"
+              @click.stop="clickKey($event, goHome)"
+            >回到首页</button>
           </div>
         </transition>
       </main>
       <p class="stage_hint">
-        方向键控制<span class="hint_extra"> · 空格暂停 · {{ checkerArea[0] }} × {{ checkerArea[1] }}</span>
+        点击棋盘暂停<span class="hint_extra"> · 方向键控制 · 空格暂停 · {{ checkerArea[0] }} × {{ checkerArea[1] }}</span>
       </p>
     </div>
-    <div class="dpad_wrap">
+    <div class="dpad_wrap" v-show="!showResult">
       <DirectionPad @dir="setDirection" />
     </div>
+    <section v-if="showResult" class="result-page" role="dialog" aria-label="游戏结算">
+      <div class="result-page_title">贪恰蛇</div>
+      <p class="result-page_label">本局得分</p>
+      <div class="result-page_hero">
+        <button
+          v-if="rankingAvailable"
+          class="btn result-page_rank"
+          type="button"
+          @pointerdown="openRankPanel"
+          @click="clickKey($event, openRankPanel)"
+        >排行榜</button>
+        <p class="result-page_score">{{ finalScore }}</p>
+      </div>
+      <p class="result-page_best">最高 {{ bestScore }}</p>
+      <div class="result-page_hype">
+        <p class="result-page_percent" v-if="resultPercentile !== null">超过 {{ resultPercentile }}% 的玩家</p>
+        <p class="result-page_slogan" :class="{ 'is-only': resultPercentile === null }">{{ resultHypeText }}</p>
+      </div>
+      <p class="result-page_info">{{ resultMeta }}</p>
+      <div class="result-page_main_actions">
+        <button
+          class="btn btn--accent result-page_replay"
+          @pointerdown="replay"
+          @click="clickKey($event, replay)"
+        >再来一局</button>
+        <button
+          class="btn result-page_home"
+          @pointerdown="goHome"
+          @click="clickKey($event, goHome)"
+        >回到首页</button>
+      </div>
+      <div class="result-page_sub_actions">
+        <button
+          class="btn result-page_action"
+          :disabled="sharing"
+          @pointerdown="shareResult"
+          @click="clickKey($event, shareResult)"
+        >
+          {{ sharing ? "分享中" : "分享战绩" }}
+        </button>
+        <button
+          class="btn result-page_action"
+          :disabled="commenting"
+          @pointerdown="commentResult"
+          @click="clickKey($event, commentResult)"
+        >
+          {{ commenting ? "准备中" : "晒评论区" }}
+        </button>
+        <button
+          class="btn result-page_action"
+          :disabled="saving"
+          @pointerdown="saveResultImage"
+          @click="clickKey($event, saveResultImage)"
+        >
+          {{ saving ? "保存中" : "保存图片" }}
+        </button>
+      </div>
+      <p class="result-page_hint">再来一局沿用当前配置 · 回到首页可修改模式 / 棋盘 / 难度</p>
+    </section>
+    <RankPanel
+      :visible="rankPanelVisible"
+      :board="currentBoard"
+      :difficulty-label="difficultyLabel"
+      @close="rankPanelVisible = false"
+      @unavailable="onRankingUnavailable"
+    />
   </div>
 </template>
 
 <script>
-import { SNAKE } from "@constants";
+import { SNAKE, DIFFICULTY_KEYS } from "@constants";
 import { DEVICE_PHONE, DEVICE_TABLET, deviceClass, onDeviceClassChange } from "../../utils/device.js";
 import { COMMIT } from "../../utils/index.js";
+import { CAP_HAPTICS, CAP_SHARE, CAP_SCREEN_ON, CAP_RANKING, RANK_BOARDS, VERSION } from "../../constants/capabilities.js";
+import {
+  getMiniTool,
+  hasVersion,
+  hasApi,
+  hasErrorCode,
+  errorCode,
+  vibrateShort,
+  vibrateLong,
+  share,
+  postNote,
+  saveImageToPhotosAlbum,
+  saveMediaToPhotosAlbum,
+  writeTempFile,
+  openComment,
+  setKeepScreenOn,
+  submitScore,
+  getRankList,
+} from "../../utils/platform.js";
+import { loadBestScore, saveBestScore } from "../../utils/settings.js";
 import ConfigSelect from "../../components/ConfigSelect.vue";
 import DirectionPad from "../../components/DirectionPad.vue";
+import RankPanel from "../../components/RankPanel.vue";
 export default {
   name: "SnakeGame",
-  components: { ConfigSelect, DirectionPad },
+  components: { ConfigSelect, DirectionPad, RankPanel },
   data() {
     return {
       checkerArea: [50, 50],
@@ -137,7 +216,18 @@ export default {
       hasStarted: false,
       resultOpen: false,
       finalScore: 0,
+      bestScore: 0,
+      bestRequestId: 0,
+      resultPercentile: null,
+      resultRequestId: 0,
+      rankPanelVisible: false,
+      ranking: { enabled: false, unavailable: false, submitting: false, lastSubmitted: {} },
       sharing: false,
+      commenting: false,
+      saving: false,
+      screenOnActive: false,
+      screenOnDesired: false,
+      lastVibrateAt: 0,
       observer: null,
     };
   },
@@ -150,6 +240,12 @@ export default {
     },
     showResult() {
       return this.resultOpen;
+    },
+    rankingAvailable() {
+      return this.ranking.enabled && !this.ranking.unavailable;
+    },
+    showRankingEntry() {
+      return this.rankingAvailable && this.showStart;
     },
     boardInitial() {
       const [r, c] = this.checkerArea;
@@ -164,11 +260,29 @@ export default {
     resultMeta() {
       return `${this.modeLabel} · ${this.boardInitial} · ${this.difficultyLabel}`;
     },
+    resultHypeText() {
+      const pct = this.resultPercentile;
+      if (pct !== null) {
+        if (pct >= 90) return "蛇王本蛇，无人能挡！";
+        if (pct >= 70) return "手速惊人，状态拉满！";
+        if (pct >= 40) return "渐入佳境，还能更快！";
+        return "再冲一局，刷新纪录！";
+      }
+      const score = this.finalScore;
+      if (score >= 30) return "蛇王本蛇，无人能挡！";
+      if (score >= 15) return "手速惊人，状态拉满！";
+      if (score >= 5) return "渐入佳境，还能更快！";
+      return "这局热身，下局起飞！";
+    },
     boardRows() {
       return this.checkerArea[0];
     },
     boardCols() {
       return this.checkerArea[1];
+    },
+    currentBoard() {
+      const key = DIFFICULTY_KEYS[this.difficulty] || this.difficulty;
+      return RANK_BOARDS[key] || 1;
     },
     isPlaying() {
       return this.hasStarted && !this.isStop && !this.resultOpen;
@@ -181,11 +295,22 @@ export default {
         this.initStyle();
       });
     },
+    showStart() {
+      this.$nextTick(() => {
+        this.syncHudHeight();
+        this.initStyle();
+      });
+    },
+    difficulty() {
+      this.loadBestScore();
+    },
   },
   created() {
     this.boardByDevice = true;
     this.checkerArea = this.deviceBoardArea();
     this.createSnake();
+    this.loadBestScore();
+    this.initRankingCapability();
     this.$nextTick(() => {
       this.initStyle();
       this.drawSnake();
@@ -198,6 +323,14 @@ export default {
     window.addEventListener("resize", this.onSyncLayout);
     window.addEventListener("orientationchange", this.onSyncLayout);
     window.addEventListener("xhs-window-info", this.onSyncLayout);
+    this.onVisibilityChange = () => {
+      if (document.hidden) {
+        this.setKeepScreenOnState(false);
+      } else if (this.isPlaying) {
+        this.setKeepScreenOnState(true);
+      }
+    };
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.$nextTick(() => {
       this.syncHudHeight();
       if (typeof ResizeObserver === "function") {
@@ -229,7 +362,12 @@ export default {
       });
     });
   },
-  unmounted() {
+  beforeDestroy() {
+    this.setKeepScreenOnState(false);
+    if (this.onVisibilityChange) {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+      this.onVisibilityChange = null;
+    }
     if (this.onKeydown) {
       document.removeEventListener("keydown", this.onKeydown);
       this.onKeydown = null;
@@ -381,6 +519,7 @@ export default {
       }
       this.isStop = true;
       clearInterval(this.moveTimer);
+      this.setKeepScreenOnState(false);
     },
 
     /**
@@ -442,6 +581,7 @@ export default {
       const { isStop } = this;
       if (!isStop) {
         clearInterval(this.moveTimer);
+        this.setKeepScreenOnState(false);
         this.HiAlert({
           type: "secondary",
           content: "游戏已暂停！",
@@ -454,6 +594,7 @@ export default {
           clear: true,
         });
         this.hasStarted = true;
+        this.setKeepScreenOnState(true);
         this.gameStart();
       }
       this.isStop = !isStop;
@@ -467,6 +608,9 @@ export default {
       this.isStop = true;
       this.hasStarted = false;
       this.resultOpen = false;
+      this.resultRequestId += 1;
+      this.resultPercentile = null;
+      this.setKeepScreenOnState(false);
       clearInterval(this.moveTimer);
       // 只清理上一帧有类名的格子（蛇身 + 食物），避免 O(cells) 全量扫 DOM
       for (const [row, col] of [...this.snake, this.food]) {
@@ -645,6 +789,25 @@ export default {
       this.isStop = true;
       this.hasStarted = false;
       this.resultOpen = true;
+      this.setKeepScreenOnState(false);
+      this.triggerHaptic("long");
+      if (this.finalScore > this.bestScore) {
+        const difficulty = this.difficulty;
+        const key = DIFFICULTY_KEYS[difficulty] || difficulty;
+        const requestId = this.bestRequestId + 1;
+        this.bestRequestId = requestId;
+        this.bestScore = this.finalScore;
+        saveBestScore(key, this.finalScore).then(best => {
+          if (this.bestRequestId !== requestId || this.difficulty !== difficulty) return;
+          if (best > this.bestScore) this.bestScore = best;
+        });
+      }
+      this.resultPercentile = null;
+      const score = this.finalScore;
+      this.submitRankingScore(score).then(() => {
+        if (!this.showResult || this.finalScore !== score) return;
+        this.loadResultPercentile(score);
+      });
     },
 
     /**
@@ -654,6 +817,7 @@ export default {
       this.restartGame();
       this.hasStarted = true;
       this.isStop = false;
+      this.setKeepScreenOnState(true);
       this.gameStart();
       this.HiAlert({
         type: "success",
@@ -663,9 +827,14 @@ export default {
     },
 
     /**
-     * 关闭结果卡：回到准备开始态
+     * 回到首页：准备开始态，可修改配置
      */
-    closeResult() {
+    goHome() {
+      this.resultRequestId += 1;
+      this.resultPercentile = null;
+      this.ranking.unavailable = false;
+      this.rankPanelVisible = false;
+      this.initRankingCapability();
       this.restartGame();
     },
 
@@ -708,10 +877,6 @@ export default {
 
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = `600 24px ${fontFamily}`;
-      ctx.fillText("GLUTTONOUS SNAKE", 375, 118);
 
       ctx.fillStyle = "#e2e8f0";
       ctx.font = `700 60px ${fontFamily}`;
@@ -793,47 +958,254 @@ export default {
       };
     },
 
+    initRankingCapability() {
+      if (!CAP_RANKING) return;
+      const check = async () => {
+        this.ranking.enabled = hasApi("submitScore") &&
+          hasApi("getRankList") &&
+          hasApi("getMyRank") &&
+          await hasVersion(VERSION.ranking);
+      };
+      check();
+    },
+
+    openRankPanel() {
+      if (!this.rankingAvailable) return;
+      this.rankPanelVisible = true;
+    },
+
+    onRankingUnavailable() {
+      this.ranking.unavailable = true;
+      this.rankPanelVisible = false;
+    },
+
+    async loadResultPercentile(score) {
+      if (!this.rankingAvailable) {
+        this.resultPercentile = null;
+        return;
+      }
+      const requestId = this.resultRequestId + 1;
+      this.resultRequestId = requestId;
+      const result = await getRankList(this.currentBoard, "all");
+      if (this.resultRequestId !== requestId) return;
+      if (!result.ok) {
+        this.resultPercentile = null;
+        return;
+      }
+      const raw = result.data && result.data.data;
+      const list = Array.isArray(raw) ? raw : [];
+      if (!list.length) {
+        this.resultPercentile = null;
+        return;
+      }
+      const lower = list.filter(item => item && Number(item.score) < score).length;
+      const pct = Math.round((lower / list.length) * 100);
+      this.resultPercentile = pct > 0 ? Math.min(pct, 99) : null;
+    },
+
+    async submitRankingScore(score) {
+      if (!this.rankingAvailable || this.ranking.submitting) return;
+      const value = Number(score) || 0;
+      if (value <= 0) return;
+      const difficulty = this.difficulty;
+      if (value <= (this.ranking.lastSubmitted[difficulty] || 0)) return;
+      const board = this.currentBoard;
+      this.ranking.submitting = true;
+      const result = await submitScore(value, board);
+      this.ranking.submitting = false;
+      if (result.ok) {
+        this.ranking.lastSubmitted[difficulty] = value;
+        return;
+      }
+      if (errorCode(result) === 1005) {
+        this.onRankingUnavailable();
+      }
+    },
+
+    clickKey(event, handler) {
+      if (event && event.detail === 0 && typeof handler === "function") handler();
+    },
+
+    pressStart() {
+      this.switchEvent({ type: "stop" });
+    },
+
+    onBoardPress() {
+      if (this.isPlaying) this.stopGame();
+    },
+
+    loadBestScore() {
+      const difficulty = this.difficulty;
+      const key = DIFFICULTY_KEYS[difficulty] || difficulty;
+      const requestId = this.bestRequestId + 1;
+      this.bestRequestId = requestId;
+      loadBestScore(key).then(best => {
+        if (this.bestRequestId !== requestId || this.difficulty !== difficulty) return;
+        this.bestScore = best;
+      });
+    },
+
+    triggerHaptic(kind) {
+      if (!CAP_HAPTICS) return;
+      const now = Date.now();
+      if (kind !== "long" && now - this.lastVibrateAt < 100) return;
+      this.lastVibrateAt = now;
+      if (kind === "long") {
+        vibrateLong();
+        return;
+      }
+      vibrateShort("light");
+    },
+
+    async setKeepScreenOnState(enabled) {
+      if (!CAP_SCREEN_ON) return;
+      const target = !!enabled;
+      this.screenOnDesired = target;
+      if (this.screenOnActive === target) return;
+      const supported = await hasVersion(VERSION.keepScreenOn) && hasApi("setKeepScreenOn");
+      if (!supported || this.screenOnDesired !== target) return;
+      this.screenOnActive = target;
+      await setKeepScreenOn(target);
+    },
+
+    async prepareTempFile(dataUrl) {
+      if (!hasApi("writeTempFile")) return dataUrl;
+      const result = await writeTempFile(dataUrl);
+      const filePath = result.ok && result.data && result.data.filePath;
+      return filePath || dataUrl;
+    },
+
+    async saveCardImage(dataUrl) {
+      if (hasApi("saveMediaToPhotosAlbum") && await hasVersion(VERSION.mediaSave)) {
+        const result = await saveMediaToPhotosAlbum([{ type: "image", filePath: dataUrl }]);
+        if (result.ok) {
+          const results = result.data && result.data.results;
+          if (Array.isArray(results) && results.length) {
+            const failed = results.some(item => item && item.errCode !== 0);
+            if (!failed) return { ok: true };
+            const permissionDenied = results.some(item => item && item.errCode === 20001);
+            return { ok: false, reason: permissionDenied ? "permission" : "failed" };
+          }
+        } else if (hasErrorCode(result, [20001])) {
+          return { ok: false, reason: "permission" };
+        }
+      }
+      if (hasApi("saveImageToPhotosAlbum") && await hasVersion(VERSION.saveImage)) {
+        const result = await saveImageToPhotosAlbum(dataUrl);
+        if (result.ok) return { ok: true };
+        if (errorCode(result) === 20001) return { ok: false, reason: "permission" };
+        return { ok: false, reason: "failed" };
+      }
+      return { ok: false, reason: "unsupported" };
+    },
+
     async shareResult() {
-      if (this.sharing) return;
+      if (this.sharing || !CAP_SHARE) return;
       this.sharing = true;
       try {
         const dataUrl = this.buildResultImage();
-        const miniTool = window.xhs && window.xhs.miniTool;
-        if (!miniTool) {
+        const copy = this.getShareCopy();
+        if (!getMiniTool()) {
           this.HiAlert({ type: "warning", content: "请在小红书 App 内分享", clear: true });
           return;
         }
-
-        let imageUrl = dataUrl;
-        if (typeof miniTool.writeTempFile === "function") {
-          try {
-            const result = await miniTool.writeTempFile({ data: dataUrl });
-            if (result && result.filePath) imageUrl = result.filePath;
-          } catch (error) {}
+        const imageUrl = await this.prepareTempFile(dataUrl);
+        if (hasApi("share") && await hasVersion(VERSION.share)) {
+          const result = await share({ type: "image", image_resource: imageUrl });
+          if (result.ok) return;
+          if (hasErrorCode(result, [15503])) {
+            this.HiAlert({ type: "warning", content: "今天分享次数已达上限", clear: true });
+            return;
+          }
         }
-
-        if (typeof miniTool.postNote === "function") {
-          const copy = this.getShareCopy();
-          await miniTool.postNote({
+        if (hasApi("postNote")) {
+          const noteResult = await postNote({
             title: copy.title,
             content: copy.content,
             pageType: "photo_publish",
             mediaInfo: { image_resources: [{ url: imageUrl }] },
           });
-          return;
+          if (noteResult.ok) return;
         }
-
-        if (typeof miniTool.saveImageToPhotosAlbum === "function") {
-          await miniTool.saveImageToPhotosAlbum({ filePath: imageUrl });
+        const saveResult = await this.saveCardImage(imageUrl);
+        if (saveResult.ok) {
           this.HiAlert({ type: "success", content: "结算图已保存到相册", clear: true });
           return;
         }
-
-        this.HiAlert({ type: "warning", content: "当前版本暂不支持分享", clear: true });
+        if (saveResult.reason === "permission") {
+          this.HiAlert({ type: "warning", content: "未授权相册权限，保存失败", clear: true });
+          return;
+        }
+        this.HiAlert({ type: "warning", content: "分享失败，请稍后重试", clear: true });
       } catch (error) {
         this.HiAlert({ type: "danger", content: "分享失败，请稍后重试", clear: true });
       } finally {
         this.sharing = false;
+      }
+    },
+
+    async saveResultImage() {
+      if (this.saving || !CAP_SHARE) return;
+      this.saving = true;
+      try {
+        const dataUrl = this.buildResultImage();
+        const result = await this.saveCardImage(await this.prepareTempFile(dataUrl));
+        if (result.ok) {
+          this.HiAlert({ type: "success", content: "结算图已保存到相册", clear: true });
+        } else if (result.reason === "permission") {
+          this.HiAlert({ type: "warning", content: "未授权相册权限，保存失败", clear: true });
+        } else if (result.reason === "unsupported") {
+          this.HiAlert({ type: "warning", content: "当前版本暂不支持保存", clear: true });
+        } else {
+          this.HiAlert({ type: "warning", content: "保存失败，请稍后再试", clear: true });
+        }
+      } catch (error) {
+        this.HiAlert({ type: "danger", content: "保存失败，请稍后再试", clear: true });
+      } finally {
+        this.saving = false;
+      }
+    },
+
+    async commentResult() {
+      if (this.commenting || !CAP_SHARE) return;
+      this.commenting = true;
+      try {
+        if (!hasApi("interactionOpenApi") || !(await hasVersion(VERSION.comment))) {
+          this.HiAlert({ type: "warning", content: "当前版本暂不支持晒评论区", clear: true });
+          return;
+        }
+        const dataUrl = this.buildResultImage();
+        const tempResult = await writeTempFile(dataUrl);
+        const filePath = tempResult.ok && tempResult.data && tempResult.data.filePath;
+        if (!filePath) {
+          this.HiAlert({ type: "warning", content: "评论图准备失败，请稍后再试", clear: true });
+          return;
+        }
+        const result = await openComment({
+          payload: {
+            action: "post_comment",
+            content: "我在《贪吃蛇》" + this.difficultyLabel + "模式拿了 " + this.finalScore + " 分，来挑战我！",
+            media_bean: [{
+              media_type: "image",
+              cover_image_url: filePath,
+            }],
+            miniToolSnapshotInfo: JSON.stringify({
+              page: "result",
+              mode: this.currentMode,
+              difficulty: this.difficulty,
+              board: this.boardInitial,
+              score: this.finalScore,
+            }),
+          },
+          saveToAlbum: false,
+        });
+        if (!result.ok) {
+          this.HiAlert({ type: "warning", content: "打开评论区失败，请稍后再试", clear: true });
+        }
+      } catch (error) {
+        this.HiAlert({ type: "danger", content: "打开评论区失败，请稍后再试", clear: true });
+      } finally {
+        this.commenting = false;
       }
     },
 
@@ -846,6 +1218,7 @@ export default {
       const [headRow, headCol] = this.snake[0];
       if (foodRow == headRow && foodCol == headCol) {
         this.score++;
+        this.triggerHaptic("light");
         return true;
       } else {
         return false;

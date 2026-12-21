@@ -35,19 +35,40 @@ if (supportsFlexGap()) {
   document.documentElement.classList.add("supports-flex-gap");
 }
 
+function isValidRect(rect) {
+  return !!(
+    rect &&
+    typeof rect.width === "number" &&
+    typeof rect.height === "number" &&
+    rect.width > 0 &&
+    rect.height > 0
+  );
+}
+
+function computeTopInset(info) {
+  const safeArea = info.safeArea || {};
+  const menuButtons = info.menuButtons || {};
+  const safeTop = Number(safeArea.top) || 0;
+  const capsule = menuButtons.capsule;
+  if (isValidRect(capsule) && typeof capsule.bottom === "number") {
+    return Math.max(safeTop, capsule.bottom);
+  }
+  let menuBottom = 0;
+  ["back", "me", "share"].forEach(key => {
+    const rect = menuButtons[key];
+    if (isValidRect(rect) && typeof rect.bottom === "number") {
+      menuBottom = Math.max(menuBottom, rect.bottom);
+    }
+  });
+  if (menuBottom > 0) return Math.max(safeTop, menuBottom);
+  return Math.max(safeTop + 44, 104);
+}
+
 function applyWindowInfo(info) {
   if (!info) return;
   const safeArea = info.safeArea || {};
-  const menuButtons = info.menuButtons || {};
-  const tops = [Number(safeArea.top) || 0, Number(info.statusBarHeight) || 0];
-  ["back", "me", "share"].forEach(key => {
-    const rect = menuButtons[key];
-    if (rect && typeof rect.bottom === "number") tops.push(rect.bottom);
-  });
-  const topInset = Math.max.apply(null, tops);
-  if (topInset > 0) {
-    document.documentElement.style.setProperty("--container-top-inset", `${Math.ceil(topInset + 8)}px`);
-  }
+  const topInset = computeTopInset(info);
+  document.documentElement.style.setProperty("--container-top-inset", `${Math.ceil(topInset)}px`);
   if (typeof info.windowHeight === "number" && typeof safeArea.bottom === "number") {
     const bottomInset = Math.max(0, Math.ceil(info.windowHeight - safeArea.bottom));
     document.documentElement.style.setProperty("--container-bottom-inset", `${bottomInset}px`);
@@ -59,7 +80,7 @@ function applyFallbackTopInset() {
   if (!window.xhs) return;
   const safeTop =
     parseFloat(getComputedStyle(document.body).getPropertyValue("--safe-area-inset-top")) || 0;
-  const fallback = Math.max(88, Math.ceil(safeTop + 48));
+  const fallback = Math.max(Math.ceil(safeTop + 44), 104);
   document.documentElement.style.setProperty("--container-top-inset", `${fallback}px`);
   window.dispatchEvent(new Event("xhs-window-info"));
 }

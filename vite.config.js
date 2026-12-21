@@ -1,21 +1,23 @@
 import { defineConfig } from "vite";
 import vue2 from "@vitejs/plugin-vue2";
 import path from "node:path";
+import { CAP_AI } from "./src/constants/capabilities.js";
 
-function minitoolClassicScript() {
-  const scriptTag =
-    /<script\s+type="module"\s+crossorigin\s+src="([^"]+)"\s*><\/script>/;
+function minitoolClassicEntry() {
   return {
-    name: "minitool-classic-script",
+    name: "minitool-classic-entry",
     apply: "build",
     enforce: "post",
     transformIndexHtml(html) {
-      const match = html.match(scriptTag);
-      if (!match) return html;
-      return html.replace(scriptTag, "").replace(
-        "</body>",
-        `<script src="${match[1]}"></script></body>`
-      );
+      return html
+        .replace(
+          /<script type="module" crossorigin src="([^"]+)"><\/script>/g,
+          '<script defer src="$1"></script>'
+        )
+        .replace(
+          /<link rel="stylesheet" crossorigin href="([^"]+)">/g,
+          '<link rel="stylesheet" href="$1">'
+        );
     },
   };
 }
@@ -23,7 +25,10 @@ function minitoolClassicScript() {
 export default defineConfig({
   base: "./",
   publicDir: false,
-  plugins: [vue2(), minitoolClassicScript()],
+  plugins: [vue2(), minitoolClassicEntry()],
+  define: {
+    __CAP_AI__: JSON.stringify(CAP_AI),
+  },
   css: {
     preprocessorOptions: {
       scss: {
@@ -43,15 +48,19 @@ export default defineConfig({
   build: {
     target: ["es2017", "chrome61"],
     cssTarget: ["chrome61"],
+    sourcemap: false,
     modulePreload: false,
+    cssCodeSplit: false,
     assetsInlineLimit: 0,
     rollupOptions: {
       output: {
         format: "iife",
         inlineDynamicImports: true,
-        entryFileNames: "assets/app.js",
-        chunkFileNames: "assets/[name].js",
-        assetFileNames: "assets/[name]-[hash][extname]",
+        entryFileNames: "app.js",
+        assetFileNames: assetInfo => {
+          if (assetInfo.name && assetInfo.name.endsWith(".css")) return "style.css";
+          return "assets/[name]-[hash][extname]";
+        },
       },
     },
   },
